@@ -95,6 +95,29 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ---
 
+## Deploy to Vercel
+
+1. **Import repo**: In [Vercel](https://vercel.com/new), import `adityakumar01127-ops/rulebook` (Framework Preset: **Next.js**, Node.js `22.x`).
+2. **Add Environment Variables** (Production & Preview) in **Project Settings → Environment Variables** matching `.env.local`:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_SECRET_KEY`
+   - `GEMINI_API_KEY`
+   - `GEMINI_MODEL` (`gemini-4-hydrogen`)
+   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`
+   - `VAPID_PRIVATE_KEY`
+   - `VAPID_SUBJECT` (use `mailto:your-email@example.com` or `https://your-app.vercel.app` — avoid `.local` in production for Apple Web Push compatibility)
+   - `CRON_SECRET`
+3. **Configure Supabase Auth URLs**: In Supabase **Authentication → URL Configuration**, set **Site URL** to `https://your-app.vercel.app` and add `https://your-app.vercel.app/**` to **Redirect URLs**.
+4. **Verify deployment health**: Open `https://your-app.vercel.app/api/health` and confirm all checks report `true`.
+5. **Connect Supabase Cron (`pg_cron` + `pg_net`) to Vercel** (for Web Push reminders): Run once in the Supabase **SQL Editor** with your deployed URL and `CRON_SECRET`:
+   ```sql
+   select vault.create_secret('https://your-app.vercel.app/api/reminders/dispatch', 'rulebook_dispatch_url');
+   select vault.create_secret('<YOUR_CRON_SECRET>', 'rulebook_cron_secret');
+   ```
+
+---
+
 ## Scripts
 
 - `npm run dev` — Start the Next.js development server.
