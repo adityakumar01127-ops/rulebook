@@ -1,0 +1,66 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isSupabaseConfigured, isSupabaseSecretConfigured } from "@/lib/env";
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export async function POST(request: NextRequest) {
+  if (!isSupabaseConfigured() || !isSupabaseSecretConfigured()) {
+    return NextResponse.json(
+      { error: "Supabase server configuration is incomplete." },
+      { status: 503 }
+    );
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+  }
+
+  let body: { owedRuleId?: unknown; reason?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const owedRuleId =
+    typeof body.owedRuleId === "string" ? body.owedRuleId.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+
+  if (!UUID_RE.test(owedRuleId)) {
+    return NextResponse.json({ error: "Invalid owed rule ID." }, { status: 400 });
+  }
+  if (reason.length < 3 || reason.length > 300) {
+    return NextResponse.json(
+      {
+        error:
+          "Please share a short honest reason (3–300 characters) to dismiss this owed rule.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("dismiss_owed_rule", {
+    p_user_id: user.id,
+    p_owed_rule_id: owedRuleId,
+    p_reason: reason,
+  });
+
+  if (error) {
+    return NextResponse.json(
+      { error: error.message || "Could not dismiss owed rule." },
+      { status: 400 }
+    );
+  }
+
+  return NextResponse.json({ owedRule: data });
+}

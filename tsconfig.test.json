@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "noEmit": false,
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "es2022",
+    "outDir": ".test-dist",
+    "rootDir": "src"
+  },
+  "include": [
+    "src/lib/date.ts",
+    "src/lib/rewards.ts",
+    "src/lib/crisis-resources.ts",
+    "src/lib/rule-versions.ts",
+    "src/lib/penalty.ts",
+    "src/lib/reminders.ts",
+    "src/types/database.ts"
+  ]
+}

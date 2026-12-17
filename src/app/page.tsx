@@ -1,69 +1,142 @@
-import Image from "next/image";
+import { Suspense } from "react";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getAuthenticatedContext } from "@/lib/server-context";
+import { isSupabaseSecretConfigured } from "@/lib/env";
+import { addDaysToDateKey } from "@/lib/date";
+import { getDefaultRewards } from "@/lib/rewards";
+import { SetupNotice } from "@/components/SetupNotice";
+import { NotebookShell } from "@/components/NotebookShell";
+import { TodayClient } from "@/components/TodayClient";
+import { PageLoading } from "@/components/PageLoading";
+import type {
+  Checkin,
+  OwedRule,
+  Rule,
+  RuleVersion,
+  UserRewards,
+} from "@/types/database";
 
-export default function Home() {
+async function TodayContent() {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx.configured || !isSupabaseSecretConfigured()) {
+    return <SetupNotice />;
+  }
+
+  const supabase = await createClient();
+  const admin = createAdminClient();
+
+  await admin.rpc("expire_stale_pending_skips", {
+    p_user_id: ctx.user.id,
+    p_timezone: ctx.timezone,
+  });
+
+  const { data: syncedRewards } = await admin.rpc("sync_user_rewards", {
+    p_user_id: ctx.user.id,
+  });
+
+  const thirtyDaysAgo = addDaysToDateKey(ctx.today, -30);
+
+  const [
+    rulesRes,
+    versionsRes,
+    todayCheckinsRes,
+    priorCheckinsRes,
+    allDoneRes,
+    pendingSkipsRes,
+    owedRes,
+  ] = await Promise.all([
+    supabase
+      .from("rules")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("rule_versions")
+      .select("*")
+      .order("effective_from", { ascending: false }),
+    supabase
+      .from("checkins")
+      .select("*")
+      .eq("checkin_date", ctx.today),
+    supabase
+      .from("checkins")
+      .select("*")
+      .gte("checkin_date", thirtyDaysAgo)
+      .lt("checkin_date", ctx.today),
+    supabase
+      .from("checkins")
+      .select("rule_id")
+      .eq("status", "done"),
+    supabase
+      .from("checkins")
+      .select("*")
+      .eq("status", "pending_skip")
+      .order("checkin_date", { ascending: false }),
+    supabase
+      .from("owed_rules")
+      .select("*")
+      .eq("status", "open")
+      .order("created_at", { ascending: true }),
+  ]);
+
+  const rules = (rulesRes.data ?? []) as Rule[];
+  const ruleVersions = (versionsRes.data ?? []) as RuleVersion[];
+  const todayCheckins = (todayCheckinsRes.data ?? []) as Checkin[];
+  const priorCheckins = (priorCheckinsRes.data ?? []) as Checkin[];
+  const pendingSkips = (pendingSkipsRes.data ?? []) as Checkin[];
+  const openOwedRules = (owedRes.data ?? []) as OwedRule[];
+  const rewards =
+    (syncedRewards as UserRewards | null) ?? getDefaultRewards(ctx.user.id);
+
+  const penaltyKeptCounts: Record<string, number> = {};
+  for (const row of (allDoneRes.data ?? []) as { rule_id: string }[]) {
+    penaltyKeptCounts[row.rule_id] = (penaltyKeptCounts[row.rule_id] ?? 0) + 1;
+  }
+
+  const stateKey = [
+    ctx.today,
+    ...rules.map(
+      (r) =>
+        `${r.id}:${r.status}:${r.rule_type}:${r.penalty_review_due_date ?? ""}:${r.updated_at}`
+    ),
+    ...ruleVersions.map((v) => `${v.id}:${v.effective_from}:${v.status}:${v.title}:${v.difficulty}`),
+    ...todayCheckins.map((c) => `${c.id}:${c.status}:${c.updated_at}`),
+    ...pendingSkips.map((p) => `${p.id}:${p.skip_verdict}:${p.updated_at}`),
+    ...openOwedRules.map((o) => `${o.id}:${o.status}`),
+    `${rewards.relief_tokens}:${rewards.max_kept_ever}:${rewards.selected_pen_color}:${rewards.selected_paper_style}:${rewards.selected_sticker ?? ""}`,
+  ].join("|");
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <NotebookShell
+      userEmail={ctx.user.email}
+      userTimezone={
+        typeof ctx.user.user_metadata?.timezone === "string"
+          ? ctx.user.user_metadata.timezone
+          : null
+      }
+      openOwedCount={openOwedRules.length}
+      rewards={rewards}
+    >
+      <TodayClient
+        key={stateKey}
+        initialToday={ctx.today}
+        initialRules={rules}
+        initialRuleVersions={ruleVersions}
+        initialTodayCheckins={todayCheckins}
+        initialPriorCheckins={priorCheckins}
+        initialPenaltyKeptCounts={penaltyKeptCounts}
+        initialPendingSkips={pendingSkips}
+        initialOpenOwedRules={openOwedRules}
+        initialRewards={rewards}
+      />
+    </NotebookShell>
+  );
+}
+
+export default function TodayPage() {
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <TodayContent />
+    </Suspense>
   );
 }
